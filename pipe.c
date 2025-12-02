@@ -35,10 +35,13 @@ static int ws_server_callback(struct lws *wsi,
     case LWS_CALLBACK_HTTP:
     {
       if (served_html_file) {
-        lws_serve_http_file(wsi, served_html_file, "text/html", NULL, 0);
+        if (lws_serve_http_file(wsi, served_html_file, "text/html", NULL, 0) < 0) {
+          return -1;
+        }
         fprintf(stderr, "HTTP Request: serving %s\n", served_html_file);
       } else {
         fprintf(stderr, "HTTP Request error: no file to serve (use the -f flag)\n");
+        return -1;
       }
       break;
     }
@@ -126,7 +129,8 @@ static int initialize_ws_server(void) {
   info->port = port;
   info->iface = NULL;
   info->protocols = protocols;
-  info->extensions = NULL;
+  info->gid = -1;
+  info->uid = -1;
   context = lws_create_context(info);
   if (context ==  NULL) {
     fprintf(stderr, "Unable to create lws context.\n");
@@ -159,7 +163,8 @@ static int initialize_ws_client(char *address) {
   info->port = CONTEXT_PORT_NO_LISTEN;
   info->iface = NULL;
   info->protocols = protocols;
-  info->extensions = NULL;
+  info->gid = -1;
+  info->uid = -1;
 
   context = lws_create_context(info);
   if (context ==  NULL) {
@@ -202,7 +207,17 @@ static int initialize_ws_client(char *address) {
     fprintf(stderr, "Connecting to %s on %s\n", hostname, path);
   }
 
-  struct lws *client_wsi = lws_client_connect(context, hostname, port, use_ssl, path, address_w_port, NULL, NULL, -1);
+  struct lws_client_connect_info ccinfo = {0};
+  ccinfo.context = context;
+  ccinfo.address = hostname;
+  ccinfo.port = port;
+  ccinfo.ssl_connection = use_ssl;
+  ccinfo.path = path;
+  ccinfo.host = address_w_port;
+  ccinfo.origin = address_w_port;
+  ccinfo.protocol = protocols[0].name;
+
+  struct lws *client_wsi = lws_client_connect_via_info(&ccinfo);
   if (client_wsi == NULL) {
     fprintf(stderr, "Unable to connect to client.\n");
     goto error;
@@ -228,15 +243,16 @@ static void *ws_thread_loop(void *args) {
 
 static void send_buffer(char *buffer, uint32_t len) {
   fprintf(stderr, "Sending %s to %d users\n", buffer, num_users);
-  char out_buffer[LWS_SEND_BUFFER_PRE_PADDING + len + LWS_SEND_BUFFER_POST_PADDING];
-  memset(&out_buffer[LWS_SEND_BUFFER_PRE_PADDING], 0, len);
-  strncpy(&out_buffer[LWS_SEND_BUFFER_PRE_PADDING], buffer, len);
+  unsigned char *out_buffer = malloc(LWS_PRE + len);
+  memset(&out_buffer[LWS_PRE], 0, len);
+  memcpy(&out_buffer[LWS_PRE], buffer, len);
   int i;
   pthread_mutex_lock(&users_mutex);
   for (i = 0; i < num_users; i++) {
-    lws_write(users[i], (unsigned char *)&out_buffer[LWS_SEND_BUFFER_PRE_PADDING], len, LWS_WRITE_TEXT);
+    lws_write(users[i], &out_buffer[LWS_PRE], len, LWS_WRITE_TEXT);
   }
   pthread_mutex_unlock(&users_mutex);
+  free(out_buffer);
 }
 
 static void turn_off_errors(void) {
