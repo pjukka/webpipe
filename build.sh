@@ -1,13 +1,11 @@
 #!/bin/bash
-old_dir=$(pwd)
-git clone https://github.com/warmcat/libwebsockets.git /tmp/libwebsockets
-cd /tmp/libwebsockets
-mkdir build
-cd build
-cmake ..
+# Build webpipe using system libwebsockets
+# Make sure libwebsockets-dev is installed:
+#   sudo apt-get install libwebsockets-dev (Debian/Ubuntu)
+#   sudo dnf install libwebsockets-devel (Fedora/RHEL)
+
 make
-cd $old_dir
-export ENV_LDFLAGS="-lssl -lcrypto /tmp/libwebsockets/build/lib/libwebsockets.a" && export STATIC_LIBWEBSOCKETS="true" && export ENV_CFLAGS="-I/tmp/libwebsockets/build/lib/Headers" && make
+
 if [ "$1" = "--install" ]; then
   sudo make install
 fi
